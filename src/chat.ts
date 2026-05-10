@@ -197,6 +197,12 @@ function convertToolMessages(messages: any[]): any[] {
   });
 }
 
+const memoryTokenCache = new Map<string, { accessToken: string; refreshTime: number }>();
+
+function isWorkersEnvironment(): boolean {
+  return typeof caches !== 'undefined' && (caches as any).default !== undefined;
+}
+
 function getWorkerCache(): Cache {
   return (caches as any).default;
 }
@@ -206,23 +212,39 @@ function getTokenCacheKey(refreshToken: string): Request {
 }
 
 async function getCachedAccessToken(refreshToken: string): Promise<string | null> {
-  const response = await getWorkerCache().match(getTokenCacheKey(refreshToken));
-  if (!response) return null;
-  try {
-    const data: any = await response.json();
-    if (data.refreshTime > unixTimestamp()) return data.accessToken;
-  } catch {}
-  return null;
+  if (isWorkersEnvironment()) {
+    const response = await getWorkerCache().match(getTokenCacheKey(refreshToken));
+    if (!response) return null;
+    try {
+      const data: any = await response.json();
+      if (data.refreshTime > unixTimestamp()) return data.accessToken;
+    } catch {}
+    return null;
+  } else {
+    const cached = memoryTokenCache.get(refreshToken);
+    if (cached && cached.refreshTime > unixTimestamp()) {
+      return cached.accessToken;
+    }
+    return null;
+  }
 }
 
 async function setCachedAccessToken(refreshToken: string, accessToken: string, refreshTime: number) {
-  await getWorkerCache().put(getTokenCacheKey(refreshToken), new Response(JSON.stringify({ accessToken, refreshTime }), {
-    headers: { "Content-Type": "application/json" }
-  }));
+  if (isWorkersEnvironment()) {
+    await getWorkerCache().put(getTokenCacheKey(refreshToken), new Response(JSON.stringify({ accessToken, refreshTime }), {
+      headers: { "Content-Type": "application/json" }
+    }));
+  } else {
+    memoryTokenCache.set(refreshToken, { accessToken, refreshTime });
+  }
 }
 
 async function deleteCachedAccessToken(refreshToken: string) {
-  await getWorkerCache().delete(getTokenCacheKey(refreshToken));
+  if (isWorkersEnvironment()) {
+    await getWorkerCache().delete(getTokenCacheKey(refreshToken));
+  } else {
+    memoryTokenCache.delete(refreshToken);
+  }
 }
 
 async function generateSign() {

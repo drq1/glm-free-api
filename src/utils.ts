@@ -2,12 +2,35 @@
  * 通用工具函数（替代原项目的 util.ts + lodash 常用功能）
  */
 
+let nodeCrypto: any = null;
+try {
+  nodeCrypto = require('crypto');
+} catch {}
+
 export function uuid(separator = true): string {
-  const id = crypto.randomUUID();
-  return separator ? id : id.replace(/-/g, "");
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    const id = crypto.randomUUID();
+    return separator ? id : id.replace(/-/g, "");
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+  const formatted = separator 
+    ? `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`
+    : hex;
+  return formatted;
 }
 
 export async function md5(text: string): Promise<string> {
+  if (nodeCrypto) {
+    return nodeCrypto.createHash('md5').update(text).digest('hex');
+  }
   const encoder = new TextEncoder();
   const data = encoder.encode(text);
   const hashBuffer = await crypto.subtle.digest("MD5", data);
